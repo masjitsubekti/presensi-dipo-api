@@ -244,7 +244,7 @@ const getActiveShiftForToday = async (personId, date) => {
         },
       },
     },
-    orderBy: { effectiveFrom: 'desc' },
+    orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }],
   });
 
   if (!pattern?.shift) return null;

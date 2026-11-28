@@ -44,7 +44,7 @@ const parseBoolean = (val, defaultVal = false) => {
   return Boolean(val);
 };
 
-const resolveAll = async (params = {}) => {
+const queryWorkShiftPatterns = async (params = {}, { latestOnly = false } = {}) => {
   const { pageNumber, pageSize, skip } = parsePaginationParams(params);
   const keyword = typeof (params.q ?? params.search) === 'string'
     ? (params.q ?? params.search).trim()
@@ -59,6 +59,17 @@ const resolveAll = async (params = {}) => {
 
   const conditions = ['p.is_deleted = 0'];
   const values = [];
+
+  if (latestOnly) {
+    conditions.push('per.is_deleted = 0');
+    conditions.push(`p.id = (
+      SELECT p2.id
+      FROM work_shift_pattern p2
+      WHERE p2.person_id = p.person_id AND p2.is_deleted = 0
+      ORDER BY p2.effective_from DESC, p2.created_at DESC, p2.id DESC
+      LIMIT 1
+    )`);
+  }
 
   if (institutionId) {
     conditions.push('per.institution_id = ?');
@@ -87,17 +98,17 @@ const resolveAll = async (params = {}) => {
   let countFromSql = 'FROM work_shift_pattern p';
   if (keyword) {
     countFromSql += `
-      LEFT JOIN m_person per ON p.person_id = per.id
+      ${latestOnly || institutionId ? 'INNER' : 'LEFT'} JOIN m_person per ON p.person_id = per.id
       LEFT JOIN m_institution i ON per.institution_id = i.id
       LEFT JOIN work_shift s ON p.shift_id = s.id
     `;
-  } else if (institutionId) {
+  } else if (latestOnly || institutionId) {
     countFromSql += ' INNER JOIN m_person per ON p.person_id = per.id';
   }
 
   const countSql = `SELECT COUNT(*) AS total ${countFromSql} WHERE ${whereSql}`;
 
-  const dataQueryBase = institutionId
+  const dataQueryBase = latestOnly || institutionId
     ? selectWorkShiftPatternDTOQuery.replace(
         'LEFT JOIN m_person per ON p.person_id = per.id',
         'INNER JOIN m_person per ON p.person_id = per.id'
@@ -107,7 +118,7 @@ const resolveAll = async (params = {}) => {
   let dataSql = `
     ${dataQueryBase}
     WHERE ${whereSql}
-    ORDER BY ${sortBy} ${sortType}
+    ORDER BY ${sortBy} ${sortType}, p.created_at DESC, p.id DESC
   `;
 
   if (ignorePaging) {
@@ -125,6 +136,10 @@ const resolveAll = async (params = {}) => {
 
   return paginate(items, total, pageNumber, pageSize);
 };
+
+const resolveAll = async (params = {}) => queryWorkShiftPatterns(params, { latestOnly: false });
+
+const resolveLatestPerPerson = async (params = {}) => queryWorkShiftPatterns(params, { latestOnly: true });
 
 const getAll = async (params = {}) => {
   const personId = params.personId ?? params.person_id ?? null;
@@ -291,6 +306,7 @@ const remove = async (id) => {
 
 module.exports = {
   resolveAll,
+  resolveLatestPerPerson,
   getAll,
   resolveById,
   create,

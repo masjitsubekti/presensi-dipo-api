@@ -302,6 +302,7 @@ model WorkShiftPattern {
   @@index([isDeleted, createdAt], map: "work_shift_pattern_deleted_created_idx")
   @@index([isDeleted, personId, createdAt], map: "work_shift_pattern_deleted_person_created_idx")
   @@index([isDeleted, shiftId, createdAt], map: "work_shift_pattern_deleted_shift_created_idx")
+  @@index([isDeleted, personId, effectiveFrom, createdAt], map: "work_shift_pattern_latest_lookup_idx")
   @@map("work_shift_pattern")
 }
 

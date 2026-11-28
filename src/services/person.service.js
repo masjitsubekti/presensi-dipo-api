@@ -22,6 +22,7 @@ const SORT_MAP = {
   institutionName: 'i.name',
   positionName: 'pos.name',
   departmentName: 'dept.name',
+  latestShiftName: 'latest_ws.name',
 };
 
 const selectPersonDTOQuery = `
@@ -134,6 +135,111 @@ const resolveAll = async (params = {}) => {
   return paginate(items, total, pageNumber, ignorePaging ? (total || 1) : pageSize);
 };
 
+const resolveAllWithLatestShift = async (params = {}) => {
+  const { pageNumber, pageSize, skip } = parsePaginationParams(params);
+  const keyword = typeof params.q === 'string' ? params.q.trim() : (params.q ?? null);
+  const institutionId = params.institutionId ?? params.institution_id ?? null;
+  const positionId = params.positionId ?? params.position_id ?? null;
+  const departmentId = params.departmentId ?? params.department_id ?? null;
+  const status = params.status ?? null;
+  const ignorePaging = parseBoolean(params.ignorePaging, false);
+
+  const sortBy = SORT_MAP[params.sortBy] ?? 'p.created_at';
+  const sortType = String(params.sortType || '').toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
+
+  const conditions = ['p.is_deleted = 0'];
+  const values = [];
+
+  if (institutionId) {
+    conditions.push('p.institution_id = ?');
+    values.push(Number(institutionId));
+  }
+
+  if (positionId) {
+    conditions.push('p.position_id = ?');
+    values.push(Number(positionId));
+  }
+
+  if (departmentId) {
+    conditions.push('p.department_id = ?');
+    values.push(Number(departmentId));
+  }
+
+  if (status) {
+    conditions.push('p.status = ?');
+    values.push(status);
+  }
+
+  const latestPatternJoinSql = `
+    LEFT JOIN work_shift_pattern latest_wsp ON latest_wsp.id = (
+      SELECT wsp2.id
+      FROM work_shift_pattern wsp2
+      WHERE wsp2.person_id = p.id AND wsp2.is_deleted = 0
+      ORDER BY wsp2.effective_from DESC, wsp2.created_at DESC, wsp2.id DESC
+      LIMIT 1
+    )
+    LEFT JOIN work_shift latest_ws ON latest_wsp.shift_id = latest_ws.id AND latest_ws.is_deleted = 0
+  `;
+
+  if (keyword) {
+    const likePattern = `%${keyword}%`;
+    conditions.push(
+      '(p.nip LIKE ? OR p.name LIKE ? OR p.email LIKE ? OR p.phone LIKE ? OR i.name LIKE ? OR pos.name LIKE ? OR dept.name LIKE ? OR latest_ws.name LIKE ?)'
+    );
+    values.push(likePattern, likePattern, likePattern, likePattern, likePattern, likePattern, likePattern, likePattern);
+  }
+
+  const whereSql = conditions.join(' AND ');
+
+  let countFromSql = 'FROM m_person p';
+  if (keyword) {
+    countFromSql += `
+      LEFT JOIN m_institution i ON p.institution_id = i.id
+      LEFT JOIN m_position pos ON p.position_id = pos.id
+      LEFT JOIN m_department dept ON p.department_id = dept.id
+      ${latestPatternJoinSql}
+    `;
+  }
+
+  const countSql = `SELECT COUNT(*) AS total ${countFromSql} WHERE ${whereSql}`;
+
+  let dataSql = `
+    SELECT
+      p.id, p.nip, p.name, p.gender, p.birth_date AS birthDate, p.tmt,
+      p.phone, p.email, p.address, p.status, p.photo,
+      p.institution_id AS institutionId, i.code AS institutionCode, i.name AS institutionName,
+      p.position_id AS positionId, pos.code AS positionCode, pos.name AS positionName,
+      p.department_id AS departmentId, dept.code AS departmentCode, dept.name AS departmentName,
+      latest_wsp.id AS latestPatternId,
+      latest_wsp.shift_id AS latestShiftId,
+      latest_ws.code AS latestShiftCode,
+      latest_ws.name AS latestShiftName,
+      latest_wsp.effective_from AS latestEffectiveFrom
+    FROM m_person p
+    LEFT JOIN m_institution i ON p.institution_id = i.id
+    LEFT JOIN m_position pos ON p.position_id = pos.id
+    LEFT JOIN m_department dept ON p.department_id = dept.id
+    ${latestPatternJoinSql}
+    WHERE ${whereSql}
+    ORDER BY ${sortBy} ${sortType}
+  `;
+
+  if (ignorePaging) {
+    const items = await prisma.$queryRawUnsafe(dataSql, ...values);
+    const total = items.length;
+    return paginate(items, total, pageNumber, total || 1);
+  }
+
+  dataSql += ' LIMIT ? OFFSET ?';
+  const [countResult, items] = await Promise.all([
+    prisma.$queryRawUnsafe(countSql, ...values),
+    prisma.$queryRawUnsafe(dataSql, ...values, pageSize, skip),
+  ]);
+  const total = Number(countResult[0]?.total ?? 0);
+
+  return paginate(items, total, pageNumber, pageSize);
+};
+
 const getAll = async (params = {}) => {
   const institutionId = params.institutionId ?? params.institution_id ?? null;
   const conditions = ['p.is_deleted = 0'];
@@ -229,4 +335,4 @@ const remove = async (id) => {
   });
 };
 
-module.exports = { resolveAll, getAll, getById, resolveById, create, update, remove };
+module.exports = { resolveAll, resolveAllWithLatestShift, getAll, getById, resolveById, create, update, remove };

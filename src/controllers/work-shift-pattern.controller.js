@@ -29,6 +29,18 @@ exports.index = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
+/** GET /v1/master/work-shift-pattern/latest */
+exports.latest = async (req, res, next) => {
+  try {
+    const params = {
+      ...req.query,
+      institutionId: resolveInstitutionId(req.user, req.query.institutionId ?? req.query.institution_id),
+    };
+    const result = await workShiftPatternService.resolveLatestPerPerson(params);
+    return response.paginated(res, result);
+  } catch (err) { next(err); }
+};
+
 /** GET /v1/master/work-shift-pattern/all */
 exports.all = async (req, res, next) => {
   try {

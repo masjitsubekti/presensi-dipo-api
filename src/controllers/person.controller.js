@@ -28,6 +28,18 @@ exports.index = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
+/** GET /v1/master/person/with-latest-shift */
+exports.withLatestShift = async (req, res, next) => {
+  try {
+    const params = {
+      ...req.query,
+      institutionId: resolveInstitutionId(req.user, req.query.institutionId ?? req.query.institution_id),
+    };
+    const result = await personService.resolveAllWithLatestShift(params);
+    return response.paginated(res, result);
+  } catch (err) { next(err); }
+};
+
 /** GET /v1/master/person/all */
 exports.all = async (req, res, next) => {
   try {

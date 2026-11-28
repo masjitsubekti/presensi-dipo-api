@@ -82,7 +82,21 @@ const evaluatePersonSummaryForPeriod = ({
       });
 
       if (activePatterns.length > 0) {
-        const matchedDetail = activePatterns.find(
+        // When multiple patterns overlap (e.g. effectiveUntil is null), pick the latest effectiveFrom + createdAt
+        activePatterns.sort((a, b) => {
+          const effDiff = formatDateYYYYMMDD(b.effectiveFrom).localeCompare(formatDateYYYYMMDD(a.effectiveFrom));
+          if (effDiff !== 0) return effDiff;
+          const createdA = a.patternCreatedAt ? new Date(a.patternCreatedAt).getTime() : 0;
+          const createdB = b.patternCreatedAt ? new Date(b.patternCreatedAt).getTime() : 0;
+          if (createdB !== createdA) return createdB - createdA;
+          return String(b.patternId || '').localeCompare(String(a.patternId || ''));
+        });
+        const latestPatternId = activePatterns[0].patternId;
+        const latestPatternDetails = latestPatternId
+          ? activePatterns.filter((p) => p.patternId === latestPatternId)
+          : activePatterns;
+
+        const matchedDetail = latestPatternDetails.find(
           (d) => Number(d.dayOfWeek) === isoDay || Number(d.dayOfWeek) === dayOfWeek
         );
         if (matchedDetail) {
@@ -418,6 +432,7 @@ const getEmployeeRecap = async (params = {}, user = null) => {
     SELECT 
       wsp.id AS patternId, wsp.person_id AS personId, wsp.shift_id AS shiftId,
       wsp.effective_from AS effectiveFrom, wsp.effective_until AS effectiveUntil,
+      wsp.created_at AS patternCreatedAt,
       wsd.day_of_week AS dayOfWeek, wsd.is_working_day AS isWorkingDay, wsd.work_time_id AS workTimeId
     FROM work_shift_pattern wsp
     INNER JOIN work_shift ws ON wsp.shift_id = ws.id AND ws.is_deleted = 0
@@ -426,6 +441,7 @@ const getEmployeeRecap = async (params = {}, user = null) => {
       AND wsp.is_deleted = 0
       AND wsp.effective_from <= ?
       AND (wsp.effective_until IS NULL OR wsp.effective_until >= ?)
+    ORDER BY wsp.effective_from DESC, wsp.created_at DESC, wsp.id DESC
   `;
   const patternRows = await prisma.$queryRawUnsafe(patternSql, personId, endDateStr, startDateStr);
 
@@ -681,8 +697,9 @@ const getEmployeeSummary = async (params = {}, user = null) => {
   // 5. Batch Fetch Work Shift Patterns
   const patternSql = `
     SELECT 
-      wsp.person_id AS personId, wsp.shift_id AS shiftId,
+      wsp.id AS patternId, wsp.person_id AS personId, wsp.shift_id AS shiftId,
       wsp.effective_from AS effectiveFrom, wsp.effective_until AS effectiveUntil,
+      wsp.created_at AS patternCreatedAt,
       wsd.day_of_week AS dayOfWeek, wsd.is_working_day AS isWorkingDay
     FROM work_shift_pattern wsp
     INNER JOIN work_shift ws ON wsp.shift_id = ws.id AND ws.is_deleted = 0
@@ -691,6 +708,7 @@ const getEmployeeSummary = async (params = {}, user = null) => {
       AND wsp.effective_from <= ?
       AND (wsp.effective_until IS NULL OR wsp.effective_until >= ?)
       AND wsp.person_id IN (${placeholders})
+    ORDER BY wsp.effective_from DESC, wsp.created_at DESC, wsp.id DESC
   `;
   const patternRows = await prisma.$queryRawUnsafe(patternSql, endDateStr, startDateStr, ...personIds);
 

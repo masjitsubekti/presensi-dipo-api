@@ -46,6 +46,7 @@ router.delete('/department/:id', departmentController.destroy);
 
 // ==================== Master: Person ====================
 router.get('/person/all', personController.all);
+router.get('/person/with-latest-shift', personController.withLatestShift);
 router.get('/person', personController.index);
 router.post('/person', personController.store);
 router.get('/person/:id', personController.show);
@@ -70,6 +71,7 @@ router.delete('/work-shift/:id', workShiftController.destroy);
 
 // ==================== Master: Work Shift Pattern ====================
 router.get('/work-shift-pattern/all', workShiftPatternController.all);
+router.get('/work-shift-pattern/latest', workShiftPatternController.latest);
 router.get('/work-shift-pattern', workShiftPatternController.index);
 router.post('/work-shift-pattern', workShiftPatternController.store);
 router.get('/work-shift-pattern/:id', workShiftPatternController.show);
