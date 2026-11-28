@@ -766,16 +766,18 @@ const fetchTopLateEmployees = async (prisma, { monthStr, now, institutionId, dep
       p.id AS personId,
       p.nip,
       p.name AS personName,
+      inst.name AS institutionName,
       dept.name AS departmentName,
       pos.name AS positionName,
       COUNT(a.id) AS lateFrequency,
       SUM(a.late_minutes) AS totalLateMinutes
     FROM attendances a
     JOIN m_person p ON a.person_id = p.id
+    LEFT JOIN m_institution inst ON p.institution_id = inst.id
     LEFT JOIN m_department dept ON p.department_id = dept.id
     LEFT JOIN m_position pos ON p.position_id = pos.id
     ${whereSql}
-    GROUP BY p.id, p.nip, p.name, dept.name, pos.name
+    GROUP BY p.id, p.nip, p.name, inst.name, dept.name, pos.name
     ORDER BY totalLateMinutes DESC, lateFrequency DESC
     LIMIT 10
   `;
@@ -796,6 +798,8 @@ const fetchTopLateEmployees = async (prisma, { monthStr, now, institutionId, dep
       personName: name,
       nip: row.nip || '-',
       initials,
+      institution: row.institutionName || row.institution || '-',
+      institutionName: row.institutionName || row.institution || '-',
       department: row.departmentName || row.department || '-',
       departmentName: row.departmentName || row.department || '-',
       position: row.positionName || row.position || '-',
@@ -804,7 +808,7 @@ const fetchTopLateEmployees = async (prisma, { monthStr, now, institutionId, dep
       totalLateMinutes: mins,
       monthlyCount: count,
       lateFrequency: count,
-      statusText: count >= 5 ? 'Perlu SP' : count >= 3 ? 'Peringatan' : 'Ringan',
+      statusText: count >= 5 ? 'Peringatan' : count >= 3 ? 'Peringatan' : 'Ringan',
     };
   });
 };
