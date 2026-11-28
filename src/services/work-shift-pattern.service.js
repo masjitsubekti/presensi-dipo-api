@@ -46,14 +46,16 @@ const parseBoolean = (val, defaultVal = false) => {
 
 const resolveAll = async (params = {}) => {
   const { pageNumber, pageSize, skip } = parsePaginationParams(params);
-  const keyword = params.q ?? params.search ?? null;
+  const keyword = typeof (params.q ?? params.search) === 'string'
+    ? (params.q ?? params.search).trim()
+    : (params.q ?? params.search ?? null);
   const personId = params.personId ?? params.person_id ?? null;
   const shiftId = params.shiftId ?? params.shift_id ?? null;
   const institutionId = params.institutionId ?? params.institution_id ?? null;
   const ignorePaging = parseBoolean(params.ignorePaging, false);
 
   const sortBy = RAW_SORT_MAP[params.sortBy] ?? 'p.created_at';
-  const sortType = params.sortType ?? 'DESC';
+  const sortType = String(params.sortType || '').toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
 
   const conditions = ['p.is_deleted = 0'];
   const values = [];
@@ -74,31 +76,54 @@ const resolveAll = async (params = {}) => {
   }
 
   if (keyword) {
-    conditions.push('CONCAT(COALESCE(per.nip, ""), COALESCE(per.name, ""), COALESCE(s.code, ""), COALESCE(s.name, ""), COALESCE(i.name, "")) LIKE ?');
-    values.push(`%${keyword}%`);
+    const likePattern = `%${keyword}%`;
+    conditions.push('(per.nip LIKE ? OR per.name LIKE ? OR s.code LIKE ? OR s.name LIKE ? OR i.name LIKE ?)');
+    values.push(likePattern, likePattern, likePattern, likePattern, likePattern);
   }
 
   const whereSql = conditions.join(' AND ');
 
-  const countSql = `SELECT COUNT(*) AS total FROM (${selectWorkShiftPatternDTOQuery} WHERE ${whereSql}) x`;
-  const countResult = await prisma.$queryRawUnsafe(countSql, ...values);
-  const total = Number(countResult[0]?.total ?? 0);
+  // Build lean count query with only the joins actually needed by active filters
+  let countFromSql = 'FROM work_shift_pattern p';
+  if (keyword) {
+    countFromSql += `
+      LEFT JOIN m_person per ON p.person_id = per.id
+      LEFT JOIN m_institution i ON per.institution_id = i.id
+      LEFT JOIN work_shift s ON p.shift_id = s.id
+    `;
+  } else if (institutionId) {
+    countFromSql += ' INNER JOIN m_person per ON p.person_id = per.id';
+  }
+
+  const countSql = `SELECT COUNT(*) AS total ${countFromSql} WHERE ${whereSql}`;
+
+  const dataQueryBase = institutionId
+    ? selectWorkShiftPatternDTOQuery.replace(
+        'LEFT JOIN m_person per ON p.person_id = per.id',
+        'INNER JOIN m_person per ON p.person_id = per.id'
+      )
+    : selectWorkShiftPatternDTOQuery;
 
   let dataSql = `
-    ${selectWorkShiftPatternDTOQuery}
+    ${dataQueryBase}
     WHERE ${whereSql}
     ORDER BY ${sortBy} ${sortType}
   `;
 
-  let items;
   if (ignorePaging) {
-    items = await prisma.$queryRawUnsafe(dataSql, ...values);
-  } else {
-    dataSql += ` LIMIT ? OFFSET ?`;
-    items = await prisma.$queryRawUnsafe(dataSql, ...values, pageSize, skip);
+    const items = await prisma.$queryRawUnsafe(dataSql, ...values);
+    const total = items.length;
+    return paginate(items, total, pageNumber, total || 1);
   }
 
-  return paginate(items, total, pageNumber, ignorePaging ? (total || 1) : pageSize);
+  dataSql += ' LIMIT ? OFFSET ?';
+  const [countResult, items] = await Promise.all([
+    prisma.$queryRawUnsafe(countSql, ...values),
+    prisma.$queryRawUnsafe(dataSql, ...values, pageSize, skip),
+  ]);
+  const total = Number(countResult[0]?.total ?? 0);
+
+  return paginate(items, total, pageNumber, pageSize);
 };
 
 const getAll = async (params = {}) => {
@@ -156,6 +181,27 @@ const parseDate = (val) => {
 const create = async (data, user = null) => {
   const now = new Date();
   const userId = user?.id ?? null;
+
+  if (Array.isArray(data.items) && data.items.length > 0) {
+    const effectiveFromVal = data.effectiveFrom ?? data.effective_from;
+    const effectiveUntilVal = data.effectiveUntil ?? data.effective_until;
+
+    const createManyData = data.items.map((item) => ({
+      id: uuidv4(),
+      personId: Number(item.personId ?? item.person_id),
+      shiftId: String(item.shiftId ?? item.shift_id),
+      effectiveFrom: parseDate(item.effectiveFrom ?? item.effective_from ?? effectiveFromVal) || now,
+      effectiveUntil: parseDate(item.effectiveUntil ?? item.effective_until ?? effectiveUntilVal),
+      createdAt: now,
+      createdBy: userId,
+    }));
+
+    await prisma.workShiftPattern.createMany({
+      data: createManyData,
+    });
+
+    return { count: createManyData.length };
+  }
 
   const personIdsList = Array.isArray(data.personIds ?? data.person_ids)
     ? (data.personIds ?? data.person_ids)

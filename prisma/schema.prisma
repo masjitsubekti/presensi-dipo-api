@@ -299,6 +299,9 @@ model WorkShiftPattern {
 
   @@index([personId], map: "work_shift_pattern_person_id_foreign")
   @@index([shiftId], map: "work_shift_pattern_shift_id_foreign")
+  @@index([isDeleted, createdAt], map: "work_shift_pattern_deleted_created_idx")
+  @@index([isDeleted, personId, createdAt], map: "work_shift_pattern_deleted_person_created_idx")
+  @@index([isDeleted, shiftId, createdAt], map: "work_shift_pattern_deleted_shift_created_idx")
   @@map("work_shift_pattern")
 }
 

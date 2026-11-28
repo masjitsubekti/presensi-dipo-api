@@ -59,26 +59,38 @@ exports.store = async (req, res, next) => {
       body('effectiveFrom').notEmpty().withMessage('Tanggal Efektif (effectiveFrom) wajib diisi'),
     ]);
 
+    const hasBulkItems = Array.isArray(req.body.items) && req.body.items.length > 0;
     const hasSingleShift = req.body.shiftId || req.body.shift_id;
     const hasBulkShift = (Array.isArray(req.body.shiftIds) && req.body.shiftIds.length > 0) ||
                           (Array.isArray(req.body.shift_ids) && req.body.shift_ids.length > 0);
-
-    if (!hasSingleShift && !hasBulkShift) {
-      return response.error(res, 'Shift (shiftId / shiftIds) wajib diisi', 400);
-    }
-
     const hasSinglePerson = req.body.personId || req.body.person_id;
     const hasBulkPerson = (Array.isArray(req.body.personIds) && req.body.personIds.length > 0) ||
                           (Array.isArray(req.body.person_ids) && req.body.person_ids.length > 0);
 
-    if (!hasSinglePerson && !hasBulkPerson) {
-      return response.error(res, 'Pegawai (personId / personIds) wajib diisi', 400);
+    if (hasBulkItems) {
+      const invalidItem = req.body.items.some(
+        (item) => !(item?.personId ?? item?.person_id) || !(item?.shiftId ?? item?.shift_id)
+      );
+      if (invalidItem) {
+        return response.error(res, 'Setiap baris wajib memiliki Pegawai (personId) dan Shift (shiftId)', 400);
+      }
+    } else {
+      if (!hasSingleShift && !hasBulkShift) {
+        return response.error(res, 'Shift (shiftId / shiftIds) wajib diisi', 400);
+      }
+
+      if (!hasSinglePerson && !hasBulkPerson) {
+        return response.error(res, 'Pegawai (personId / personIds) wajib diisi', 400);
+      }
     }
 
     if (req.user?.institutionId) {
-      const personIds = (Array.isArray(req.body.personIds ?? req.body.person_ids)
-        ? (req.body.personIds ?? req.body.person_ids)
-        : [req.body.personId ?? req.body.person_id]).map(Number).filter(Boolean);
+      const personIds = (hasBulkItems
+        ? req.body.items.map((item) => item.personId ?? item.person_id)
+        : Array.isArray(req.body.personIds ?? req.body.person_ids)
+          ? (req.body.personIds ?? req.body.person_ids)
+          : [req.body.personId ?? req.body.person_id]
+      ).map(Number).filter(Boolean);
 
       const invalidCount = await prisma.mPerson.count({
         where: {

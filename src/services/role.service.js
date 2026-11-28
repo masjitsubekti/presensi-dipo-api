@@ -65,7 +65,7 @@ const resolveAll = async (params = {}) => {
  * @returns {Array}
  */
 const getAll = async () => {
-  return prisma.authRole.findMany({ orderBy: { name: 'asc' } });
+  return prisma.authRole.findMany({ orderBy: { id: 'asc' } });
 };
 
 /**
